@@ -12,8 +12,10 @@
 # read keystrokes from them.
 KERNEL=="hidraw*", DEVPATH=="*:1.0/0003:3233:1011.*|*:1.0/0003:3233:8011.*|*:1.0/0003:3233:1311.*|*:1.0/0003:3233:8311.*|*:1.0/0003:3233:5311.*|*:1.0/0003:3233:6311.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 
-# QMK keymap `via`: only the raw HID interface (USB interface 2) that VIA uses. Interfaces 0 and 1 carry keystrokes.
-KERNEL=="hidraw*", DEVPATH=="*:1.2/0003:3233:2108.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+# QMK keymap `via`: only the raw HID interface (USB interface 1) that VIA uses. Interfaces 0 and 2 carry keystrokes.
+# QMK puts raw HID on interface 1 whenever it is enabled (tmk_core/protocol/usb_descriptor.h). A build without VIA
+# has no raw HID interface, and its interface 1 carries keystrokes: remove this rule if you run such a build.
+KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:3233:2108.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 
 # Stock LDROM bootloader: each model's Ducky ID, in the same order, and the Nuvoton ID the updaters also accept.
 KERNEL=="hidraw*", DEVPATH=="*/0003:3233:1010.*|*/0003:3233:8010.*|*/0003:3233:1310.*|*/0003:3233:8310.*|*/0003:3233:5310.*|*/0003:3233:6310.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
