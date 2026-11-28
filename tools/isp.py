@@ -13,7 +13,7 @@ UPDATE_DATAFLASH and RESEND_PACKET are deliberately not implemented; send() refu
 accepts UPDATE_APROM and data packets only from flash(). RUN_APROM writes no flash: it sets ISPCTL.BS=0 and resets.
 
     isp.py list                    # the keyboard's HID devices and whether they can be opened
-    isp.py version                 # app mode: firmware version string (interface 0, or V1.11/V1.12's USB serial)
+    isp.py version                 # app mode: firmware version string (interface 0, or legacy firmware's USB serial)
     isp.py reboot-ldrom --yes      # app mode: stock reboot-to-LDROM request, as Ducky's updaters send it
     isp.py info [--wait 15]        # LDROM: CONNECT, SYNC_PACKNO, GET_FWVER, GET_DEVICEID, READ_CONFIG
     isp.py run-aprom               # LDROM: leave the bootloader and start the application
@@ -23,13 +23,14 @@ accepts UPDATE_APROM and data packets only from flash(). RUN_APROM writes no fla
 Ducky's LDROM erases more than the BSP: a reflash also resets the stock settings in data flash to factory
 defaults.
 
-The stock firmware takes app-mode requests on USB interface 0, in one of two generations (read in the V1.12, V1.15
-and V1.16 images of every model and the V1.11 images of all but the SF RGB; Ducky's V1.13 updaters carry V1.12):
+The stock firmware takes app-mode requests on USB interface 0, in one of two generations (read in the V1.07,
+V1.12, V1.15, and V1.16 images of every model and the V1.11 images of all but the SF RGB). Versions here are the
+firmware's own version strings. Ducky's V1.13 updaters carry firmware that reports V1.12.
 - V1.15 and later describe it as a vendor collection (usage page 0xFF00, usage 1) and use the updater's ':'
   framing (app_request).
-- V1.11 and V1.12 describe it as Generic Desktop, usage 0, and take Nuvoton ISP-style packets. They act only on
-  0xCC (reboot to LDROM, legacy_reboot_request) and SYNC_PACKNO. They build LDROM-style replies but never seem to
-  send them, and they have no version request.
+- Legacy firmware (V1.07, V1.11, and V1.12) describes it as Generic Desktop, usage 0, and takes Nuvoton ISP-style
+  packets. It acts only on 0xCC (reboot to LDROM, legacy_reboot_request) and SYNC_PACKNO. It builds LDROM-style
+  replies but never seems to send them, and it has no version request.
 In all of these, the USB serial number string is the version (DK-V1.11-220819); V1.15 and later reply with it.
 
 Every Ducky One 3 model except the Pro uses this bootloader and protocol (MODELS). `flash` reports whether the
@@ -66,12 +67,12 @@ QMK_IDS = {(0x3233, 0x2108)}  # doombadroid's ducky/one3/rgb
 LDROM_IDS = {(0x3233, pid - 1) for pid in MODELS} | {(0x0416, 0x3F00)}  # the updaters accept Nuvoton's IDs too
 ALL_IDS = APP_IDS | QMK_IDS | LDROM_IDS
 # The stock app's interface 0, which takes the app-mode requests. No other interface of any model has either
-# top-level collection. V1.15 and later: a vendor collection. V1.11 and V1.12: Generic Desktop, usage 0.
+# top-level collection. V1.15 and later: a vendor collection. Legacy firmware: Generic Desktop, usage 0.
 VENDOR_PAGE, VENDOR_USAGE = 0xFF00, 1
 VENDOR_DESC_PREFIX = bytes.fromhex("0600ff0901")  # its report descriptor: Usage Page (0xFF00), Usage (1)
 LEGACY_PAGE, LEGACY_USAGE = 0x0001, 0
 LEGACY_DESC_PREFIX = bytes.fromhex("05010900")  # Usage Page (Generic Desktop), Usage (0)
-LEGACY_REBOOT = 0xCC  # V1.11 and V1.12 only: the ISP-style command that reboots into the LDROM
+LEGACY_REBOOT = 0xCC  # legacy firmware only: the ISP-style command that reboots into the LDROM
 
 CMD_CONNECT, CMD_SYNC_PACKNO, CMD_GET_FWVER = 0xAE, 0xA4, 0xA6
 CMD_GET_DEVICEID, CMD_READ_CONFIG, CMD_RUN_APROM = 0xB1, 0xA2, 0xAB
@@ -84,9 +85,9 @@ CMD_UPDATE_APROM, CMD_DATA = 0xA0, 0x00  # a cmd-0 packet carries the next chunk
 WRITE = {CMD_UPDATE_APROM: "UPDATE_APROM", CMD_DATA: "UPDATE_APROM data"}
 
 # PDID: (part, flash KB, CONFIG1 values). Every stock image supports both parts and rewrites CONFIG1 at boot to its
-# data flash base, minus 0x20000 on the 128 KB part: 0x33200 from V1.12 (RGB V1.16: 0x479c, 0x4adc), 0x32800 up to
-# V1.11 (RGB V1.11: 0x4898, 0x4bd4; built as 0xCA << 10, so not a literal). A board that never ran V1.12 or later
-# still reads the older value.
+# data flash base, minus 0x20000 on the 128 KB part: 0x33200 in V1.12, V1.15, and V1.16 (RGB V1.16: 0x479c, 0x4adc),
+# 0x32800 in V1.07 and V1.11 (RGB V1.11: 0x4898, 0x4bd4; built as 0xCA << 10, so not a literal). A board that never
+# ran V1.12 or later still reads the older value.
 CHIPS = {0x01205212: ("NUC1261SG4AE", 256, (0x00033200, 0x00032800)),
          0x01205213: ("NUC1261SE4AE", 128, (0x00013200, 0x00012800))}
 RAM = (0x20000000, 0x20005000)  # both parts: 20 KB
@@ -105,7 +106,7 @@ CBS = {  # CONFIG0[7:6], NUC126 TRM. Bit 1: 1 = APROM, 0 = LDROM; bit 0: 0 = IAP
 class Node:
     """A HID node of one of the IDs above. path is what Hid opens (/dev/hidrawN, or a Windows device path); phys is
     the USB port. iface: "vendor" or "legacy" if the node's top-level collection is that of the stock app's
-    interface 0 in V1.15 and later or in V1.11 and V1.12, else None. Both are kind app-vendor; legacy tells them
+    interface 0 in V1.15 and later or in legacy firmware, else None. Both are kind app-vendor; legacy tells them
     apart."""
 
     def __init__(self, path, ids, phys, iface):
@@ -130,7 +131,7 @@ class Node:
     def __str__(self):
         ok = "rw ok" if can_open(self.path) else "no access"
         model = f"  {self.model}" if self.model and self.kind != "qmk" else ""
-        legacy = "  (V1.11/V1.12 protocol)" if self.legacy else ""
+        legacy = "  (V1.07/V1.11/V1.12 protocol)" if self.legacy else ""
         return (f"{self.path}  {self.ids[0]:04x}:{self.ids[1]:04x}  {self.kind:10}{model}{legacy}  {self.phys}  "
                 f"({ok})")
 
@@ -282,7 +283,7 @@ def app_request(hid, body, pkt_id, cmd, mode, timeout=2.0):
 
 
 def legacy_reboot_request(hid):
-    """V1.11 and V1.12: the ISP-style command 0xCC that their updaters send to reboot into the LDROM (RGB V1.11
+    """Legacy firmware: the ISP-style command 0xCC that its updaters send to reboot into the LDROM (RGB V1.11
     updater: 0x422c28 -> 0x423430). The updaters put a running packet number in [4:8]; the firmware ignores it, so
     this sends 0. The firmware builds an LDROM-style reply but never seems to send it: only an IN-complete event loads
     interface 0's IN endpoint (RGB V1.11: 0xa1f4 -> 0xa236), and nothing arms it first. The only sign of success is
@@ -291,7 +292,7 @@ def legacy_reboot_request(hid):
 
 
 def app_version(path, legacy, verbose=False):
-    """The firmware's version string, or None. V1.11 and V1.12 have no version request; their USB serial number
+    """The firmware's version string, or None. Legacy firmware has no version request; its USB serial number
     string is the version, as it is in V1.15 and later, which reply with it."""
     if legacy:
         return usb_serial(path) or None
@@ -309,7 +310,7 @@ def cmd_version(args):
     if text is None:
         sys.exit("no USB serial number string" if legacy else "no reply")
     if legacy:
-        print(f"USB serial number: {text!r}  (V1.11 and V1.12 have no version request)")
+        print(f"USB serial number: {text!r}  (V1.07, V1.11, and V1.12 have no version request)")
     else:
         print(f"version reply: {text!r}  (the updater shows {text[3:8]!r})")
 
@@ -321,7 +322,7 @@ def cmd_reboot_ldrom(args):
     hid = Hid(path, args.verbose)
     # Stock (RGB V1.16: 0x9b70 -> 0x8fd0; RGB V1.11: 0xa3d0 -> 0x8b80) reboots only if the handshake page (0x3F800,
     # 0x1F800 on the 128 KB part) holds "SuiL", which the LDROM seems to write at power-on; it then resets before
-    # replying. Otherwise V1.15 and later send the reply and keep running; V1.11 and V1.12 just keep running.
+    # replying. Otherwise V1.15 and later send the reply and keep running; legacy firmware just keeps running.
     r = None
     try:
         if legacy:

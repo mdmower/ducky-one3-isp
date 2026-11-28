@@ -5,8 +5,8 @@
 Both updater formats store the firmware unencrypted:
 - .NET (`Updater_Nuvoton`, V1.15 and V1.16): a static byte array, a FieldRVA blob typed
   __StaticArrayInitTypeSize=N. The largest such blob is the APROM image. Reading it needs the dnfile package.
-- Native MFC (V1.11 and V1.13): a byte array in .data, followed by a 32-bit word, aligned to 4 bytes, that holds
-  the array's length. Found with the standard library only.
+- Native MFC (V1.07, V1.11, and V1.13): a byte array in .data, followed by a 32-bit word, aligned to 4 bytes,
+  that holds the array's length. Found with the standard library only.
 
     extract_fw.py Ducky_One_3_RGB_V1.16.exe -o firmware/One_3_RGB_V1.16.bin
     extract_fw.py Ducky_One_3_RGB_V1.16.exe --consts --types

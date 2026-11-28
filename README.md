@@ -19,6 +19,9 @@ These models use the same bootloader and are supported. The IDs come from Ducky'
 
 The One 3 Pro models are not supported. Their updaters use another bootloader protocol.
 
+Versions in this README are the version strings that the firmware reports. They match the updater's version,
+except that Ducky's V1.13 updaters contain firmware that reports V1.12 (`DK-V1.12-230201`).
+
 ## The bootloader
 
 Ducky's bootloader (LDROM, Nuvoton ISP over HID) runs first after every reset, because CONFIG0 selects boot from
@@ -38,9 +41,9 @@ Enter the bootloader in one of these ways:
 The bootloader enumerates as `0416:3f00` after D+L or `QK_BOOT`, and with the model's own ID (table above) after
 the reboot request. To leave it without flashing, unplug and replug the keyboard, or run `isp.py run-aprom`.
 
-Every stock firmware supports two chips:
+Every stock firmware supports two chips, and at boot it sets CONFIG1 (the data flash base) for the chip:
 
-| Chip | Flash | PDID | CONFIG1 (data flash base), V1.12 and later | Up to V1.11 |
+| Chip | Flash | PDID | CONFIG1 (V1.12, V1.15, V1.16) | CONFIG1 (V1.07, V1.11) |
 |---|---|---|---|---|
 | NUC1261SG4AE | 256 KB | 0x01205212 | 0x00033200 | 0x00032800 |
 | NUC1261SE4AE | 128 KB | 0x01205213 | 0x00013200 | 0x00012800 |
@@ -74,11 +77,12 @@ The commands below use `python`. On Linux, use `python3` if `python` is not avai
 
 `--wait` gives you that many seconds to enter the bootloader after you start the command.
 
-`version` and `reboot-ldrom` support stock firmware V1.11, V1.12 (in the V1.13 updaters), V1.15, and V1.16. V1.11
-and V1.12 use an older protocol than V1.15 and later, and they have no version request, so `version` prints their
-USB serial number instead. On all of these versions the serial number is the version string, for example
-`DK-V1.11-220819`. V1.11 and V1.12 don't reply to the reboot request, so `reboot-ldrom` waits up to 10 seconds for
-the bootloader. The V1.11 and V1.12 support was tested on the One 3 RGB under Linux.
+`version` and `reboot-ldrom` support stock firmware V1.07, V1.11, V1.12, V1.15, and V1.16. V1.07, V1.11, and V1.12
+use an older protocol than V1.15 and V1.16, and they have no version request, so `version` prints their USB serial
+number instead. On all of these versions the serial number is the version string, for example `DK-V1.11-220819`.
+V1.07, V1.11, and V1.12 don't reply to the reboot request, so `reboot-ldrom` waits up to 10 seconds for the
+bootloader. The V1.11 and V1.12 support was tested on the One 3 RGB under Linux. V1.07 was not tested, but its code
+for these requests is the same as V1.11's.
 
 IMAGE is a raw binary that starts at address 0, such as the `.bin` that `qmk compile` writes. `flash` refuses
 `.hex` and `.uf2` files.
@@ -111,10 +115,10 @@ python -m pip install dnfile
 python tools/extract_fw.py Ducky_One_3_TKL_RGB_V1.16.exe -o firmware/One_3_TKL_RGB_V1.16.bin
 ```
 
-The V1.11 and V1.13 updaters need no package. `extract_fw.py` prints the image's SHA-256, and `firmware/SHA256SUMS`
-lists the images of V1.11, V1.13, V1.15, and V1.16 for every model above. `flash` looks up the image there by its
-SHA-256 and takes the image's model from the entry's name. The entries are named after the updater: the V1.13
-updaters contain firmware that reports itself as V1.12 (`DK-V1.12-230201`).
+The V1.07, V1.11, and V1.13 updaters need no package. `extract_fw.py` prints the image's SHA-256, and
+`firmware/SHA256SUMS` lists the images from the V1.07, V1.11, V1.13, V1.15, and V1.16 updaters for every model
+above. `flash` looks up the image there by its SHA-256 and takes the image's model from the entry's name. The
+entries are named after the updater, so the V1.12 images are listed as V1.13, for example `One_3_RGB_V1.13.bin`.
 
 ## Test the restore first
 
@@ -150,10 +154,10 @@ check the bootloader's replies. This was tested with the One 3 RGB V1.16 updater
   bootloader appears, also with the dialog open. Close it before you run `isp.py reboot-ldrom` or `isp.py flash`,
   or hold D and L at plug-in.
 
-The V1.11 and V1.13 updaters are a different program, and they can't restore stock from QMK. Their code, which
-was read but not run, shows that they search only for the model's two Ducky IDs (table above). They don't find a
-keyboard that entered the bootloader with D+L or `QK_BOOT`, because it enumerates as `0416:3f00`. They also flash
-only after you press Start, and only on the NUC1261SG4AE.
+The V1.07, V1.11, and V1.13 updaters are a different program, and they can't restore stock from QMK. Their code,
+which was read but not run, shows that they search only for the model's two Ducky IDs (table above). They don't
+find a keyboard that entered the bootloader with D+L or `QK_BOOT`, because it enumerates as `0416:3f00`. They also
+flash only after you press Start, and only on the NUC1261SG4AE.
 
 ## License
 
