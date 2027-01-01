@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Ducky One 3 (every model but the Pro): user access to the hidraw nodes tools/isp.py needs.
+# Ducky One 3 (every model but the Pro) and Origin: user access to the hidraw nodes tools/isp.py needs.
 #   sudo cp tools/udev/70-ducky.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
 # The 70- prefix matters: uaccess tags must be applied before 73-seat-late.rules.
 #
@@ -11,6 +11,11 @@
 # RGB, One 3 TKL RGB, One 3 SF RGB, One 3 Mini RGB. The keyboard interfaces stay root-only so no user process can
 # read keystrokes from them.
 KERNEL=="hidraw*", DEVPATH=="*:1.0/0003:3233:1011.*|*:1.0/0003:3233:8011.*|*:1.0/0003:3233:1311.*|*:1.0/0003:3233:8311.*|*:1.0/0003:3233:5311.*|*:1.0/0003:3233:6311.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+
+# Origin: only USB interface 0 of 3233:1012, which is the stock firmware's command interface (usage page 0xFF00,
+# usage 2). The bootloader uses the same ID after a reboot request, and Nuvoton's ISP_HID sample bootloader has one
+# HID interface, number 0. The stock firmware's keyboard interfaces (1 to 4) stay root-only.
+KERNEL=="hidraw*", DEVPATH=="*:1.0/0003:3233:1012.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 
 # QMK keymap `via`: only the raw HID interface (USB interface 1) that VIA uses. Interfaces 0 and 2 carry keystrokes.
 # QMK puts raw HID on interface 1 whenever it is enabled (tmk_core/protocol/usb_descriptor.h). A build without VIA

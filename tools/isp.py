@@ -34,25 +34,27 @@ firmware's own version strings. Ducky's V1.13 updaters carry firmware that repor
 In all of these, the USB serial number string is the version (DK-V1.11-220819); V1.15 and later reply with it.
 
 Every Ducky One 3 model except the Pro uses this bootloader and protocol (MODELS). `flash` reports whether the
-image's SHA-256 is listed in firmware/SHA256SUMS, the known images; a listed name like One_3_TKL_RGB_V1.16 gives
-the image's model. Before erasing anything it checks that the image's vector table is plausible (SP in RAM, Thumb
-reset/NMI/HardFault vectors inside the image), that the chip is one of CHIPS with a CONFIG1 that stock enforces
-for it, that CONFIG0 boots the LDROM with data flash enabled, that the image fits below the data flash base, and,
-when the bootloader's USB ID names a model, that a listed stock image is for that model. While writing, each
-reply's checksum must equal the sum of the packet sent. The BSP computes it after programming the chunk and
-reading it back, so a match also means the chunk is in flash. On any failure it stops without RUN_APROM. The
-board boots the LDROM first, which flash checks in CONFIG0, so it stays in the bootloader and the same command
-can be re-run.
+image's SHA-256 is listed in firmware/SHA256SUMS, the known images; a listed name like One_3_TKL_RGB_V1.16 gives the
+image's model. Before erasing anything it checks that the image's vector table is plausible (SP in the chip's RAM,
+Thumb reset/NMI/HardFault vectors inside the image), that the chip is one of CHIPS with a CONFIG1 that stock
+enforces for it, that CONFIG0 boots the LDROM with data flash enabled, that the image fits below the data flash
+base, and, when the bootloader's USB ID names a model, that a listed stock image is for that model. While writing,
+each reply's checksum must equal the sum of the packet sent. The BSP computes it after programming the chunk and
+reading it back, so a match also means the chunk is in flash. On any failure it stops without RUN_APROM. The board
+boots the LDROM first, which flash checks in CONFIG0, so it stays in the bootloader and the same command can be
+re-run.
 
-The Origin (DKOR2308A) uses the same bootloader protocol on another chip, the M032SE3AE. Only `list`, `info`,
-`run-aprom` and `flash` support it, and only after D+L: its updater uses the same USB ID, 3233:1012, for the stock
-firmware and for the bootloader after a reboot request. On that chip `flash` writes only images that SHA256SUMS
-lists for the Origin, and it refuses those on the One 3's chips.
+The Origin (DKOR2308A) uses the same bootloader protocol on another chip, the M032SE3AE. `list`, `info`,
+`run-aprom`, and `flash` support it. Its stock firmware and its bootloader after a reboot request both enumerate as
+3233:1012 (Ducky's Origin V0.01 updater). The bootloader's top-level collection is usage page 0xFF00, usage 1.
+The stock firmware has no such collection, and its command interface (interface 0) has usage 2. `flash` refuses a
+listed stock image of one keyboard on the other keyboard's chip.
 
 On Linux the hidraw nodes are root-only by default; tools/udev/70-ducky.rules grants access (see its header).
 Windows needs no driver and no administrator rights.
 """
 import argparse
+import collections
 import glob
 import hashlib
 import importlib.util
@@ -68,12 +70,13 @@ import time
 MODELS = {0x1011: "One 3", 0x8011: "One 3 TKL", 0x1311: "One 3 RGB", 0x8311: "One 3 TKL RGB",
           0x5311: "One 3 SF RGB", 0x6311: "One 3 Mini RGB"}
 APP_IDS = {(0x3233, pid) for pid in MODELS}
-ORIGIN_IDS = {(0x3233, 0x1012)}  # stock app; recognized only to report that it started
+ORIGIN_IDS = {(0x3233, 0x1012)}  # stock app, and the bootloader after a reboot request (Node tells them apart)
 QMK_IDS = {(0x3233, 0x2108)}  # doombadroid's ducky/one3/rgb
 LDROM_IDS = {(0x3233, pid - 1) for pid in MODELS} | {(0x0416, 0x3F00)}  # the updaters accept Nuvoton's IDs too
 ALL_IDS = APP_IDS | ORIGIN_IDS | QMK_IDS | LDROM_IDS
-# The stock app's interface 0, which takes the app-mode requests. No other interface of any model has either
-# top-level collection. V1.15 and later: a vendor collection. Legacy firmware: Generic Desktop, usage 0.
+# The One 3 stock app's interface 0, which takes the app-mode requests. No other interface of any One 3 model has
+# either top-level collection. V1.15 and later: a vendor collection. Legacy firmware: Generic Desktop, usage 0. On
+# the Origin's 3233:1012, only the bootloader has the vendor collection.
 VENDOR_PAGE, VENDOR_USAGE = 0xFF00, 1
 VENDOR_DESC_PREFIX = bytes.fromhex("0600ff0901")  # its report descriptor: Usage Page (0xFF00), Usage (1)
 LEGACY_PAGE, LEGACY_USAGE = 0x0001, 0
@@ -90,15 +93,15 @@ READ_ONLY = {
 CMD_UPDATE_APROM, CMD_DATA = 0xA0, 0x00  # a cmd-0 packet carries the next chunk of the last write command
 WRITE = {CMD_UPDATE_APROM: "UPDATE_APROM", CMD_DATA: "UPDATE_APROM data"}
 
-# PDID: (part, flash KB, CONFIG1 values, keyboard). Every One 3 stock image supports both NUC1261 parts and rewrites
-# CONFIG1 at boot to its data flash base, minus 0x20000 on the 128 KB part: 0x33200 in V1.12, V1.15, and V1.16 (RGB
-# V1.16: 0x479c, 0x4adc), 0x32800 in V1.07 and V1.11 (RGB V1.11: 0x4898, 0x4bd4; built as 0xCA << 10, so not a
-# literal). A board that never ran V1.12 or later still reads the older value. Origin V0.01 sets 0x1AC00 on the
-# M032SE3AE (0x32d4; built as 0xD6 << 9).
-CHIPS = {0x01205212: ("NUC1261SG4AE", 256, (0x00033200, 0x00032800), "One 3"),
-         0x01205213: ("NUC1261SE4AE", 128, (0x00013200, 0x00012800), "One 3"),
-         0x01132E10: ("M032SE3AE", 128, (0x0001AC00,), "Origin")}
-RAM = (0x20000000, 0x20005000)  # NUC1261: 20 KB. The M032SE3AE has 16 KB, but flash writes only known images to it.
+# Keyed by PDID. Every One 3 stock image supports both NUC1261 parts and rewrites CONFIG1 at boot to its data flash
+# base, minus 0x20000 on the 128 KB part: 0x33200 in V1.12, V1.15, and V1.16 (RGB V1.16: 0x479c, 0x4adc), 0x32800 in
+# V1.07 and V1.11 (RGB V1.11: 0x4898, 0x4bd4; built as 0xCA << 10, so not a literal). A board that never ran V1.12 or
+# later still reads the older value. Origin V0.01 sets 0x1AC00 on the M032SE3AE (0x32d4; built as 0xD6 << 9).
+Chip = collections.namedtuple("Chip", "part flash_kb ram_kb config1 keyboard")
+CHIPS = {0x01205212: Chip("NUC1261SG4AE", 256, 20, (0x00033200, 0x00032800), "One 3"),
+         0x01205213: Chip("NUC1261SE4AE", 128, 20, (0x00013200, 0x00012800), "One 3"),
+         0x01132E10: Chip("M032SE3AE", 128, 16, (0x0001AC00,), "Origin")}
+RAM = (0x20000000, 0x20000000 + max(c.ram_kb for c in CHIPS.values()) * 1024)  # check_device checks the chip's own
 SHA256SUMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "firmware", "SHA256SUMS")
 FIRST_CHUNK, CHUNK = 48, 56  # UPDATE_APROM carries address + length + 48 bytes; data packets carry 56
 ERASE_TIMEOUT = 20.0  # the first UPDATE_APROM reply comes after the LDROM's erase (APROM, and data flash too)
@@ -113,14 +116,14 @@ CBS = {  # CONFIG0[7:6], NUC126 TRM. Bit 1: 1 = APROM, 0 = LDROM; bit 0: 0 = IAP
 
 class Node:
     """A HID node of one of the IDs above. path is what Hid opens (/dev/hidrawN, or a Windows device path); phys is
-    the USB port. iface: "vendor" or "legacy" if the node's top-level collection is that of the stock app's
+    the USB port. iface: "vendor" or "legacy" if the node's top-level collection is that of the One 3 stock app's
     interface 0 in V1.15 and later or in legacy firmware, else None. Both are kind app-vendor; legacy tells them
-    apart."""
+    apart. On the Origin's 3233:1012, "vendor" is the bootloader."""
 
     def __init__(self, path, ids, phys, iface):
         self.path, self.ids, self.phys = path, ids, phys
         self.legacy = False
-        if ids in LDROM_IDS:
+        if ids in LDROM_IDS or (ids in ORIGIN_IDS and iface == "vendor"):
             self.kind = "ldrom"
         elif ids in APP_IDS:
             self.kind = "app-vendor" if iface else "app-other"
@@ -136,6 +139,8 @@ class Node:
     def model(self):
         """The model the USB ID names, or None (QMK, or the LDROM as 0416:3F00)."""
         vid, pid = self.ids
+        if self.ids in ORIGIN_IDS:
+            return "Origin"
         return (MODELS.get(pid) or MODELS.get(pid + 1)) if vid == 0x3233 else None
 
     def __str__(self):
@@ -424,8 +429,8 @@ def identify(isp):
 
 
 def chip_name(pdid):
-    part = CHIPS.get(pdid)
-    return f"{part[0]}, {part[1]} KB flash" if part else "unknown chip"
+    chip = CHIPS.get(pdid)
+    return f"{chip.part}, {chip.flash_kb} KB flash, {chip.ram_kb} KB RAM" if chip else "unknown chip"
 
 
 def cmd_info(args):
@@ -517,30 +522,33 @@ def image_models(names):
     return found
 
 
-def check_device(ident, image_len, models, board_model):
+def check_device(ident, image, models, board_model):
     """models: the image's models from SHA256SUMS; board_model: the model the bootloader's USB ID names, or None."""
     problems = []
     pdid, c0, c1 = ident["PDID"], ident["CONFIG0"], ident["CONFIG1"]
-    if pdid not in CHIPS:
-        problems.append(f"PDID 0x{pdid:08X} is not one of " + ", ".join(f"0x{k:08X} ({v[0]})" for k, v in CHIPS.items()))
-    elif c1 not in CHIPS[pdid][2]:
-        problems.append(f"CONFIG1 0x{c1:08X} is not " + " or ".join(f"0x{v:08X}" for v in CHIPS[pdid][2])
-                        + f", which stock firmware sets on the {CHIPS[pdid][0]}")
-    if pdid in CHIPS:
-        # After D+L the USB ID does not name the model, but the chip tells a One 3 from an Origin.
-        keyboard = CHIPS[pdid][3]
-        if models and not any((m == "Origin") == (keyboard == "Origin") for m in models):
-            problems.append(f"the image is stock firmware for the {', '.join(sorted(models))}; the {CHIPS[pdid][0]} "
-                            f"is the {keyboard}'s chip")
-        elif keyboard == "Origin" and not models:
-            problems.append("only Origin images listed in SHA256SUMS can be written to the M032SE3AE")
+    chip = CHIPS.get(pdid)
+    if chip is None:
+        problems.append(f"PDID 0x{pdid:08X} is not one of "
+                        + ", ".join(f"0x{k:08X} ({v.part})" for k, v in CHIPS.items()))
+    else:
+        if c1 not in chip.config1:
+            problems.append(f"CONFIG1 0x{c1:08X} is not " + " or ".join(f"0x{v:08X}" for v in chip.config1)
+                            + f", which stock firmware sets on the {chip.part}")
+        sp, ram_end = struct.unpack_from("<I", image)[0], RAM[0] + chip.ram_kb * 1024
+        if sp > ram_end:
+            problems.append(f"initial SP 0x{sp:08X} is above the end of the {chip.part}'s RAM, 0x{ram_end:08X}")
+        # After D+L the USB ID does not name the model, but the chip tells a One 3 from an Origin. Each model's name
+        # starts with its keyboard's.
+        if models and not any(m.startswith(chip.keyboard) for m in models):
+            problems.append(f"the image is stock firmware for the {', '.join(sorted(models))}; the {chip.part} is "
+                            f"the {chip.keyboard}'s chip")
     if c0 & 0x80:  # CBS[7:6] = 1x
         problems.append(f"CONFIG0 0x{c0:08X} boots APROM first, so a failed flash could not be retried over USB")
     if c0 & 1:
         problems.append(f"CONFIG0 0x{c0:08X} disables data flash, so CONFIG1 does not give the end of APROM")
     aprom_end = c1 & 0xFFFFF  # DFEN=0: data flash starts here, APROM ends here
-    if image_len > aprom_end:
-        problems.append(f"image is {image_len} bytes; APROM ends at 0x{aprom_end:X}")
+    if len(image) > aprom_end:
+        problems.append(f"image is {len(image)} bytes; APROM ends at 0x{aprom_end:X}")
     if board_model and models and board_model not in models:
         problems.append(f"the image is stock firmware for the {', '.join(sorted(models))}; this bootloader is the "
                         f"{board_model}'s")
@@ -583,7 +591,7 @@ def cmd_flash(args):
     hid = Hid(node.path if node else args.dev, args.verbose)
     isp = Ldrom(hid)
     ident, _ = identify(isp)
-    aprom_end = check_device(ident, len(image), models, board_model)
+    aprom_end = check_device(ident, image, models, board_model)
     print(f"device  {board_model or 'model unknown from this USB ID'}; {chip_name(ident['PDID'])}; "
           + ", ".join(f"{k} 0x{v:X}" for k, v in ident.items()) + "  (checks passed)")
     print(f"plan    UPDATE_APROM (LDROM erases APROM 0x0-0x{aprom_end - 1:X} and, as observed, stock settings in data "

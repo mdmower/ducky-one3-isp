@@ -17,7 +17,7 @@ These models use the same bootloader and are supported. The IDs come from Ducky'
 | One 3 SF RGB | `3233:5311` | `3233:5310` |
 | One 3 Mini RGB | `3233:6311` | `3233:6310` |
 
-The [Origin](#origin-recover-from-a-failed-update) (DKOR2308A) uses the same protocol on another chip.
+The Ducky Origin (DKOR2308A) uses the same bootloader protocol on another chip. See [Ducky Origin](#ducky-origin).
 
 The One 3 Pro models are not supported. Their updaters use another bootloader protocol.
 
@@ -43,14 +43,14 @@ Enter the bootloader in one of these ways:
 The bootloader enumerates as `0416:3f00` after D+L or `QK_BOOT`, and with the model's own ID (table above) after
 the reboot request. To leave it without flashing, unplug and replug the keyboard, or run `isp.py run-aprom`.
 
-Every One 3 stock firmware supports the first two chips. The Origin DKOR2308A that was tested has the third. At boot
-the stock firmware sets CONFIG1 (the data flash base) for the chip:
+Every One 3 stock firmware supports both NUC1261 chips, and the Origin's supports the M032SE3AE. At boot the stock
+firmware sets CONFIG1 (the data flash base) for the chip:
 
-| Chip | Flash | PDID | CONFIG1 (V1.12, V1.15, V1.16) | CONFIG1 (V1.07, V1.11) |
-|---|---|---|---|---|
-| NUC1261SG4AE | 256 KB | 0x01205212 | 0x00033200 | 0x00032800 |
-| NUC1261SE4AE | 128 KB | 0x01205213 | 0x00013200 | 0x00012800 |
-| M032SE3AE (Origin) | 128 KB | 0x01132E10 | 0x0001AC00 (Origin V0.01) | |
+| Chip | Keyboard | Flash | RAM | PDID | CONFIG1 |
+|---|---|---|---|---|---|
+| NUC1261SG4AE | One 3 | 256 KB | 20 KB | 0x01205212 | 0x00033200 (V1.12, V1.15, V1.16), 0x00032800 (V1.07, V1.11) |
+| NUC1261SE4AE | One 3 | 128 KB | 20 KB | 0x01205213 | 0x00013200 (V1.12, V1.15, V1.16), 0x00012800 (V1.07, V1.11) |
+| M032SE3AE | Origin | 128 KB | 16 KB | 0x01132E10 | 0x0001AC00 (V0.01) |
 
 `isp.py info` shows which one your keyboard has.
 
@@ -94,11 +94,10 @@ IMAGE is a raw binary that starts at address 0, such as the `.bin` that `qmk com
 `flash` prints whether the image's SHA-256 is listed in `firmware/SHA256SUMS`, which lists the known stock
 images. Before it erases anything, `flash` checks that:
 
-- the image starts with a plausible vector table and fits below the data flash;
+- the image starts with a plausible vector table for the chip and fits below the data flash;
 - the chip is one of those above, with a CONFIG1 that the stock firmware sets for it;
 - CONFIG0 boots the bootloader first and enables data flash;
-- a listed stock image is for the keyboard that uses the chip (One 3 or Origin), and on the Origin's chip the image
-  is a listed Origin image;
+- a listed stock image is for the keyboard that uses the chip (One 3 or Origin);
 - a listed stock image is for the keyboard's model, when the bootloader's USB ID names the model (after a reboot
   request).
 
@@ -114,7 +113,7 @@ Download your model's updater from Ducky's [downloads page](https://ducky.global
 versions are on the product pages at mechanicalkeyboards.com, for example the
 [One 3 Classic](https://mechanicalkeyboards.com/products/ducky-one-3-classic) page. The stock firmware is stored
 unencrypted inside the updater, and this repository does not include it. Extract it with `extract_fw.py`. For the
-V1.15 and V1.16 updaters, which are .NET programs, it needs the `dnfile` package:
+One 3 V1.15 and V1.16 updaters and the Origin V0.01 updater, which are .NET programs, it needs the `dnfile` package:
 
 ```
 python -m pip install dnfile
@@ -122,29 +121,10 @@ python tools/extract_fw.py Ducky_One_3_TKL_RGB_V1.16.exe -o firmware/One_3_TKL_R
 ```
 
 The V1.07, V1.11, and V1.13 updaters need no package. `extract_fw.py` prints the image's SHA-256, and
-`firmware/SHA256SUMS` lists the images from the V1.07, V1.11, V1.13, V1.15, and V1.16 updaters for every model
-above. `flash` looks up the image there by its SHA-256 and takes the image's model from the entry's name. The
-entries are named after the updater, so the V1.12 images are listed as V1.13, for example `One_3_RGB_V1.13.bin`.
-
-## Origin: recover from a failed update
-
-After Ducky's Origin updater (`Ducky_Origin_DKOR2308A__V0.01.exe`) ran, one DKOR2308A no longer typed or enumerated,
-and all four indicator lights stayed on in yellow. Writing the same image again with `isp.py flash` fixed it. This was
-done once, on one keyboard, under Windows 11. DKOR2308I (ISO) was not tested.
-
-Ducky's updater could not do this itself. It does not check the bootloader's replies, so it reports "Program complete"
-even if a write went wrong. It also does not find the keyboard after D+L: for `0416:3f00` it looks for usage page
-0x0001 and usage 0x0000, but this keyboard's bootloader reports usage page 0xFF00 and usage 0x0001, so the updater
-stays at "Searching Keyboard...".
-
-1. Close Ducky's updater. Extract the image from it:
-   `python tools/extract_fw.py Ducky_Origin_DKOR2308A__V0.01.exe -o firmware/Origin_DKOR2308A_V0.01.bin`
-2. Run `python tools/isp.py info --wait 60`, and hold D and L while you plug in the keyboard. The indicator lights stay
-   off in the bootloader. Go on only if it shows the M032SE3AE and CONFIG1 0x0001AC00.
-3. Run `python tools/isp.py flash --wait 60 firmware/Origin_DKOR2308A_V0.01.bin`. This only checks.
-4. Run the same command with `--yes`. Then unplug and replug the keyboard.
-
-`version` and `reboot-ldrom` do not support the Origin.
+`firmware/SHA256SUMS` lists the images from the V1.07, V1.11, V1.13, V1.15, and V1.16 updaters for every One 3
+model above and from the Origin V0.01 updater. `flash` looks up the image there by its SHA-256 and takes the image's
+model from the entry's name. The entries are named after the updater, so the V1.12 images are listed as V1.13, for
+example `One_3_RGB_V1.13.bin`.
 
 ## Test the restore first
 
@@ -184,6 +164,19 @@ The V1.07, V1.11, and V1.13 updaters are a different program, and they can't res
 which was read but not run, shows that they search only for the model's two Ducky IDs (table above). They don't
 find a keyboard that entered the bootloader with D+L or `QK_BOOT`, because it enumerates as `0416:3f00`. They also
 flash only after you press Start, and only on the NUC1261SG4AE.
+
+## Ducky Origin
+
+The Origin (DKOR2308A) uses the One 3's bootloader protocol on the M032SE3AE (chip table above).
+
+- The stock firmware enumerates as `3233:1012`. The bootloader enumerates as `0416:3f00` after D+L, and also as
+  `3233:1012` after Ducky's updater sends the reboot request. `isp.py` tells the bootloader apart by its HID usage.
+- `list`, `info`, `run-aprom`, and `flash` support the Origin. `version` and `reboot-ldrom` do not, so enter the
+  bootloader with D+L.
+- Ducky's V0.01 updater does not find the bootloader after D+L. To restore the stock firmware, extract the image
+  (see [Get a stock image](#get-a-stock-image)), enter the bootloader with D+L, and flash it with `isp.py`:
+  `python tools/isp.py flash --wait 30 firmware/Origin_DKOR2308A_V0.01.bin --yes`
+- `info` and `flash` were tested on one DKOR2308A under Windows 11. The DKOR2308I (ISO) was not tested.
 
 ## License
 
