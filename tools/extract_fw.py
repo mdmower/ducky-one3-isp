@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Extract the APROM image from a Ducky One 3 updater, and protocol constants from the .NET ones.
+"""Extract the APROM image from a Ducky One 3 or Origin updater, and protocol constants from the .NET ones.
 
 Both updater formats store the firmware unencrypted:
-- .NET (`Updater_Nuvoton`, V1.15 and V1.16): a static byte array, a FieldRVA blob typed
+- .NET (`Updater_Nuvoton`, One 3 V1.15 and V1.16, Origin V0.01): a static byte array, a FieldRVA blob typed
   __StaticArrayInitTypeSize=N. The largest such blob is the APROM image. Reading it needs the dnfile package.
-- Native MFC (V1.07, V1.11, and V1.13): a byte array in .data, followed by a 32-bit word, aligned to 4 bytes,
+- Native MFC (One 3 V1.07, V1.11, and V1.13): a byte array in .data, followed by a 32-bit word, aligned to 4 bytes,
   that holds the array's length. Found with the standard library only.
 
     extract_fw.py Ducky_One_3_RGB_V1.16.exe -o firmware/One_3_RGB_V1.16.bin
@@ -16,7 +16,7 @@ import hashlib
 import struct
 import sys
 
-RAM = (0x20000000, 0x20005000)  # NUC1261: 20 KB
+RAM = (0x20000000, 0x20005000)  # NUC1261: 20 KB (the Origin's M032SE3AE: 16 KB)
 MAX_IMAGE = 0x40000
 
 ELEMENT_TYPE_I4, ELEMENT_TYPE_U4, ELEMENT_TYPE_STRING = 0x08, 0x09, 0x0E
